@@ -70,6 +70,12 @@ header h1{margin:0;font-size:17px;flex:1;min-width:180px}
 .pb .my{color:#6d28d9}
 .cd{margin-top:6px;font-size:12px;font-weight:800;color:#6d28d9}
 .cd small{color:var(--m);font-weight:700}
+  .pp .acc{display:flex;gap:6px;align-items:center}
+.btn.anu{background:#fff;border-color:var(--er);color:var(--er)}
+.btn.anu:active{background:var(--er);color:#fff}
+#mAnul{position:fixed;inset:0;background:rgba(8,18,40,.55);display:none;align-items:center;justify-content:center;z-index:66;padding:15px}
+#mAnul .box{background:#fff;border-radius:15px;padding:22px;max-width:380px;width:100%;text-align:center}
+#aClave{width:100%;height:46px;border:2px solid var(--er);border-radius:10px;text-align:center;font-size:18px;letter-spacing:4px;margin:10px 0 4px;text-transform:none}
 </style></head><body>
 
 <div id="login"><div class="lbox">
@@ -145,7 +151,16 @@ header h1{margin:0;font-size:17px;flex:1;min-width:180px}
   <div><button class="btn" style="margin-top:10px" onclick="pCerrar()">Cerrar</button></div>
 </div></div>
 
-<div id="scan">
+<div id="mAnul"><div class="box">
+  <div style="color:var(--m)">Anular pendiente</div>
+  <div id="aNom" style="font-weight:800;margin:6px 0 2px"></div>
+  <div id="aCli" style="color:var(--m);font-size:12px"></div>
+  <input id="aClave" type="password" autocomplete="off" placeholder="Clave del administrador" onkeydown="if(event.key==='Enter')anularConfirmar()">
+  <div id="aErr" style="color:var(--er);font-size:12px;font-weight:700;min-height:16px;margin-bottom:8px"></div>
+  <button class="btn" onclick="anularCerrar()">Cancelar</button>
+  <button class="btn dan" id="aBtn" onclick="anularConfirmar()">🚫 Anular</button>
+</div></div>
+  <div id="scan">
   <video id="scanVid" playsinline muted></video>
   <div class="mira"></div>
   <div class="bar"><span>📷 Apunte al código de barras</span><button class="btn" onclick="cerrarScanner()">✖ Cerrar</button></div>
@@ -464,7 +479,8 @@ async function pGuardar(){
 function pintarPend(){
   $('cPend').style.display=S.pend.length?'block':'none';
   $('nPend').textContent='('+S.pend.length+')';
-  $('lPend').innerHTML=S.pend.map(p=>`<div class="pp"><div><b>${esc(p.nombre)}</b><div style="color:var(--m);font-size:11px">${esc(p.cliente)} · S/ ${fmt(p.precio)}</div></div><button class="btn suc" onclick="cobrarPend('${p.id}')">✔ 💰COBRAR</button></div>`).join('');
+  $('lPend').innerHTML=S.pend.map(p=>`<div class="pp"><div><b>${esc(p.nombre)}</b><div style="color:var(--m);font-size:11px">${esc(p.cliente)} · S/ ${fmt(p.precio)}</div></div>
+    <div class="acc"><button class="btn anu" onclick="anularAbrir('${p.id}')">🚫 ANULAR</button><button class="btn suc" onclick="cobrarPend('${p.id}')">✔ 💰COBRAR</button></div></div>`).join('');
 }
 function cobrarPend(id){
   const p=S.pend.find(x=>x.id===id); if(!p) return;
@@ -475,6 +491,34 @@ function cobrarPend(id){
   $('cli').value=p.cliente; renderCart(); toast('Está en el carrito. Registre la venta.');
 }
 
+/* ---------- Anular pendiente (clave de administrador) ---------- */
+let anulId=null;
+function anularAbrir(id){
+  if(!navigator.onLine) return toast('Para anular se necesita internet.');
+  const p=S.pend.find(x=>x.id===id); if(!p) return;
+  anulId=id;
+  $('aNom').textContent=p.nombre; $('aCli').textContent=p.cliente+' · S/ '+fmt(p.precio);
+  $('aClave').value=''; $('aErr').textContent=''; $('aBtn').disabled=false;
+  $('mAnul').style.display='flex'; setTimeout(()=>$('aClave').focus(),80);
+}
+function anularCerrar(){ anulId=null; $('mAnul').style.display='none'; $('aClave').value=''; }
+async function anularConfirmar(){
+  const clave=$('aClave').value.trim();
+  if(!clave) return $('aErr').textContent='Ingrese la clave del administrador.';
+  const id=anulId; if(!id) return;
+  $('aBtn').disabled=true; $('aErr').textContent='';
+  let r;
+  try{ r=await api({accion:'anularpendiente',sync:S.user.sync,id,clave}); }
+  catch(e){ $('aBtn').disabled=false; return $('aErr').textContent='Sin conexión con el servidor.'; }
+  $('aBtn').disabled=false;
+  if(!r.ok){ $('aClave').value=''; return $('aErr').textContent=r.error||'Clave incorrecta.'; }
+  S.pq=S.pq.filter(x=>x.id!==id); await kvSet('pq',S.pq);
+  S.pend=S.pend.filter(x=>x.id!==id); await kvSet('pend',S.pend);
+  const ci=S.cart.findIndex(x=>x.pendId===id); if(ci>=0) S.cart.splice(ci,1);
+  anularCerrar(); renderCart(); pintarPend(); toast('Pendiente anulado.');
+}
+
+  
 /* ---------- Ventas de hoy ---------- */
 function abrirVentas(){
   const dia = d => new Date(d).toLocaleDateString('es-PE',{timeZone:'America/Lima'});
@@ -550,7 +594,7 @@ function reiniciarInactividad(){
     cerrarScanner();
     S.user = null; S.cart = [];
     renderCart();
-    ['modal','mVentas','mPend'].forEach(id => { const e = $(id); if(e) e.style.display = 'none'; });
+    ['modal','mVentas','mPend','mAnul'].forEach(id => { const e = $(id); if(e) e.style.display = 'none'; });
     $('app').style.display = 'none';
     $('login').style.display = 'flex';
     $('err').textContent = 'Sesión cerrada por inactividad.';
