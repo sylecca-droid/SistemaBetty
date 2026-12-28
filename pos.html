@@ -269,6 +269,7 @@ async function syncAll(manual){
       catch(e){ return; }
       if(r.auth){ toast(r.error); return; }
       if(r.ok){ S.pq=S.pq.filter(y=>y.id!==x.id); await kvSet('pq',S.pq); }
+            else toast('Pendiente no subido: '+r.error);
     }
     for(const q of S.q.slice()){
       if(q.error && !manual) continue;
