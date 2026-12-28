@@ -321,6 +321,20 @@ function pintarProds(){
   let l=S.inv.map((p,i)=>({p,i}));
   if(t) l=l.filter(x=>[x.p.ID,x.p.COD,x.p.codigoP,x.p['Código Barras'],x.p.Producto,x.p.Marca,x.p.Categoría,x.p.SEXO,x.p.Sexo].join(' ').toLowerCase().includes(t));
   $('cnt').textContent = S.inv.length+' en el equipo';
+    if(t){
+    const norm = v => String(v ?? '').trim().toLowerCase();
+    const puntaje = p => {
+      const c = [p.codigoP, p.COD, p.ID, p['Código Barras']].map(norm);
+      if(c.includes(t)) return 0;                  // código exacto
+      if(c.some(x => x.startsWith(t))) return 1;   // código que empieza igual
+      return 2;                                    // coincide en otra parte
+    };
+    l.sort((a,b)=>{
+      const pa = puntaje(a.p), pb = puntaje(b.p);
+      if(pa !== pb) return pa - pb;
+      return pa < 2 ? norm(a.p.codigoP).localeCompare(norm(b.p.codigoP), 'es', {numeric:true}) : 0;
+    });
+  }
   l=l.slice(0,8);
   $('prods').innerHTML = l.length ? l.map(({p,i})=>{
     const st=Number(p.Stock)||0;
@@ -375,7 +389,7 @@ function cerrarScanner(){
 function procesarCodigo(cod){
   cod=String(cod).trim();
   const up=cod.toUpperCase();
-  const i=S.inv.findIndex(p=>[p.ID,p.COD,p['Código Barras']].some(x=>String(x??'').trim().toUpperCase()===up));
+  const i=S.inv.findIndex(p=>[p.ID,p.COD,p.codigoP,p['Código Barras']].some(x=>String(x??'').trim().toUpperCase()===up));
   if(i>=0){
     $('q').value='';
     pintarProds();
