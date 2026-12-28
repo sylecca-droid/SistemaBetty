@@ -168,7 +168,7 @@ header h1{margin:0;font-size:17px;flex:1;min-width:180px}
 <div id="toast"></div>
 
 <script>
-const API = "https://script.google.com/macros/s/AKfycbxve35qHBwbDnaFI2PjZBWtzHtr2tPKauUpwwrJzWfNMAR2QPJIBGO0Ztlo6dx_s34Tgw/exec";
+const API = "https://script.google.com/macros/s/AKfycbwk6ZsprcP3TlxADWOWdaWdGyMQMHfmPowFE50Ey6NJvB02QIHttzeacI860uvi6de3Rw/exec";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const fmt = n => (Number(n) || 0).toLocaleString('es-PE', {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -272,6 +272,7 @@ async function syncAll(manual){
     }
     for(const q of S.q.slice()){
       if(q.error && !manual) continue;
+            if((q.payload.pendIds||[]).some(id=>S.pq.some(y=>y.id===id))) continue;
       let r;
       try{ r=await api({accion:'venta',sync:S.user.sync,idLocal:q.id,fechaLocal:q.fecha,payload:q.payload}); }
       catch(e){ return; }                                   // sin red: se reintenta luego
@@ -288,8 +289,8 @@ async function syncAll(manual){
     try{
       const r=await api({accion:'pendientes',sync:S.user.sync});
       if(r.ok){
-        const cobrando=new Set(S.q.flatMap(q=>q.payload.pendIds||[]));
-        S.pend=[...S.pq, ...r.pendientes.filter(p=>!cobrando.has(p.id) && !S.pq.some(y=>y.id===p.id))];
+               const cobrando=new Set(S.q.flatMap(q=>q.payload.pendIds||[]));
+        S.pend=[...S.pq.filter(p=>!cobrando.has(p.id)), ...r.pendientes.filter(p=>!cobrando.has(p.id) && !S.pq.some(y=>y.id===p.id))];
         await kvSet('pend',S.pend); pintarPend();
       }
     }catch(e){}
@@ -436,7 +437,7 @@ async function registrar(){
   };
   q.payload.pendIds = S.cart.filter(x=>x.pendId).map(x=>x.pendId);
   // Descontar stock en el equipo
-  S.cart.forEach(x=>{ const p=S.inv.find(y=>String(y.ID||y.COD||y['Código Barras'])===x.id); if(p) p.Stock=Math.max(0,(Number(p.Stock)||0)-x.cant); });
+  S.cart.filter(x=>!x.pendId).forEach(x=>{ const p=S.inv.find(y=>String(y.ID||y.COD||y['Código Barras'])===x.id); if(p) p.Stock=Math.max(0,(Number(p.Stock)||0)-x.cant); });
   S.q.push(q); await kvSet('q',S.q); await kvSet('inv',S.inv);
   if(q.payload.pendIds.length){ S.pend=S.pend.filter(p=>!q.payload.pendIds.includes(p.id)); await kvSet('pend',S.pend); pintarPend(); }
   q.ticket.id = q.id; S.hist.unshift(q.ticket); S.hist = S.hist.slice(0,50); await kvSet('hist',S.hist);
@@ -465,15 +466,18 @@ function pElegir(x){
   $('pBot1').style.display='none'; $('pCli').style.display='block'; $('pBot2').style.display='block'; $('pCli').focus();
 }
 async function pGuardar(){
+  if($('mPend').style.display==='none') return;
   const cli=$('pCli').value.trim();
   if(!cli) return toast('Escriba el nombre del cliente.');
+  pCerrar();
   const p=S.inv[S.pi];
   const r={id:crypto.randomUUID(),fecha:new Date().toISOString(),cliente:cli.toUpperCase(),
     productoId:String(p.ID||p.COD||p['Código Barras']),nombre:p.Producto,
     precio:Number(p['Precio Unitario'])||0,vendedor:(S.user&&(S.user.usuario||S.user.tipo))||''};
+  p.Stock=Math.max(0,(Number(p.Stock)||0)-1);
   S.pq.push(r); S.pend.unshift(r);
-  await kvSet('pq',S.pq); await kvSet('pend',S.pend);
-  pCerrar(); pintarPend(); toast('Pendiente guardado: '+r.cliente);
+  await kvSet('pq',S.pq); await kvSet('pend',S.pend); await kvSet('inv',S.inv);
+  pintarPend(); pintarProds(); toast('Pendiente guardado: '+r.cliente);
   if(navigator.onLine) syncAll();
 }
 function pintarPend(){
@@ -485,8 +489,7 @@ function pintarPend(){
 function cobrarPend(id){
   const p=S.pend.find(x=>x.id===id); if(!p) return;
   if(S.cart.some(x=>x.pendId===id)) return toast('Ya está en el carrito.');
-  const inv=S.inv.find(x=>String(x.ID||x.COD||x['Código Barras'])===p.productoId);
-  if(!inv || (Number(inv.Stock)||0)<1) return toast('No hay stock de este producto.');
+  
   S.cart.push({id:p.productoId,pendId:id,nombre:p.nombre,sexo:'',cant:1,precio:p.precio,stock:1});
   $('cli').value=p.cliente; renderCart(); toast('Está en el carrito. Registre la venta.');
 }
@@ -512,6 +515,9 @@ async function anularConfirmar(){
   catch(e){ $('aBtn').disabled=false; return $('aErr').textContent='Sin conexión con el servidor.'; }
   $('aBtn').disabled=false;
   if(!r.ok){ $('aClave').value=''; return $('aErr').textContent=r.error||'Clave incorrecta.'; }
+    const pa=S.pend.find(x=>x.id===id);
+  const pr=pa && S.inv.find(x=>claveP(x)===pa.productoId);
+  if(pr){ pr.Stock=(Number(pr.Stock)||0)+1; await kvSet('inv',S.inv); pintarProds(); }
   S.pq=S.pq.filter(x=>x.id!==id); await kvSet('pq',S.pq);
   S.pend=S.pend.filter(x=>x.id!==id); await kvSet('pend',S.pend);
   const ci=S.cart.findIndex(x=>x.pendId===id); if(ci>=0) S.cart.splice(ci,1);
